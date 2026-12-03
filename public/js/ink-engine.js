@@ -59,16 +59,49 @@ function d2Seg(px, py, ax, ay, bx, by) {
   return ex * ex + ey * ey;
 }
 
+function d2Quad(px, py, x0, y0, cx, cy, x1, y1, r) {
+  // Fast bounding-box reject using the quadratic Bezier's convex hull (control triangle)
+  const minX = (x0 < cx ? (x0 < x1 ? x0 : x1) : (cx < x1 ? cx : x1)) - r;
+  if (px < minX) return Infinity;
+  const maxX = (x0 > cx ? (x0 > x1 ? x0 : x1) : (cx > x1 ? cx : x1)) + r;
+  if (px > maxX) return Infinity;
+  const minY = (y0 < cy ? (y0 < y1 ? y0 : y1) : (cy < y1 ? cy : y1)) - r;
+  if (py < minY) return Infinity;
+  const maxY = (y0 > cy ? (y0 > y1 ? y0 : y1) : (cy > y1 ? cy : y1)) + r;
+  if (py > maxY) return Infinity;
+
+  // Approximate the quadratic Bezier with 4 chords (sub-pixel sagitta error for ink segments)
+  let best = Infinity;
+  let ax = x0;
+  let ay = y0;
+  for (let s = 1; s <= 4; s++) {
+    const u = s * 0.25;
+    const inv = 1 - u;
+    const bx = inv * inv * x0 + 2 * inv * u * cx + u * u * x1;
+    const by = inv * inv * y0 + 2 * inv * u * cy + u * u * y1;
+    const d2 = d2Seg(px, py, ax, ay, bx, by);
+    if (d2 < best) best = d2;
+    ax = bx;
+    ay = by;
+  }
+  return best;
+}
+
 function createContext(canvas, desynchronized) {
+  if (!canvas || typeof canvas.getContext !== 'function') return null;
   if (desynchronized) {
     try {
       const ctx = canvas.getContext('2d', { desynchronized: true, alpha: true });
       if (ctx) return ctx;
     } catch (_) {
-      // Fall back to standard 2D context
+      // Fall back to standard transparent 2D context
     }
   }
-  return canvas.getContext('2d');
+  try {
+    return canvas.getContext('2d', { alpha: true }) || canvas.getContext('2d');
+  } catch (_) {
+    return canvas.getContext('2d');
+  }
 }
 
 export class InkEngine {
@@ -80,8 +113,15 @@ export class InkEngine {
 
     this.staticCtx = createContext(this.staticCv, false);
     this.activeCtx = createContext(this.activeCv, this.cfg.USE_DESYNCHRONIZED);
+    this.contextLost = !this.staticCtx || !this.activeCtx;
+    if (!this.contextLost) {
+      this._setupCtx(this.staticCtx);
+      this._setupCtx(this.activeCtx);
+    }
 
-    this.eri.style.width = this.eri.style.height = (this.cfg.ERASER_RADIUS * 2) + 'px';
+    if (this.eri) {
+      this.eri.style.width = this.eri.style.height = (this.cfg.ERASER_RADIUS * 2) + 'px';
+    }
 
     /* Per-scene stroke & transaction history */
     this.scenes = Array.from({ length: sceneCount }, () => ({
@@ -104,8 +144,11 @@ export class InkEngine {
     this.state = STATE_IDLE;
     this.pid = null;
     this.penPid = null;
+    this.activePointerType = null;
     this.penLastSeenAt = 0;
     this.cur = null;
+    this.curStableCount = 0;
+    this.activeDirtyRect = null;
 
     /* Pressure filtering state for active stroke */
     this.smoothP = this.cfg.DEFAULT_PRESSURE;
@@ -115,6 +158,8 @@ export class InkEngine {
 
     /* Long-press eraser tracking */
     this.holdTm = null;
+    this.holdSeq = 0;
+    this.holdStartTime = 0;
     this.holdP0 = null;
     this.holdLastP = null;
     this.holdPath = 0;
@@ -211,27 +256,67 @@ export class InkEngine {
     this.activeCv.width = nextW;
     this.activeCv.height = nextH;
 
+    if (this.contextLost || !this.staticCtx || !this.activeCtx) {
+      return;
+    }
+
     this._setupCtx(this.staticCtx);
     this._setupCtx(this.activeCtx);
 
+    this.curStableCount = 0;
+    this.activeDirtyRect = null;
     this.renderStaticImmediate();
     if (this.cur && this.cur.p.length > 0) {
-      this._renderStrokeToCtx(this.activeCtx, this.cur);
+      this._drawLiveStrokeUpdate();
     }
   }
 
   _setupCtx(ctx) {
+    if (!ctx) return;
     ctx.setTransform(this.K, 0, 0, this.K, 0, 0);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
   }
 
   _clearActive() {
-    this.activeCtx.setTransform(this.K, 0, 0, this.K, 0, 0);
+    this.activeDirtyRect = null;
+    if (this.contextLost || !this.activeCtx) return;
     this.activeCtx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
   }
 
-  /* ---------- Low-latency incremental stroke drawing ---------- */
+  _clearActiveDirty() {
+    if (this.contextLost || !this.activeCtx) {
+      this.activeDirtyRect = null;
+      return;
+    }
+    const r = this.activeDirtyRect;
+    if (!r) {
+      this.activeCtx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+      return;
+    }
+    this.activeCtx.clearRect(r.x, r.y, r.w, r.h);
+    this.activeDirtyRect = null;
+  }
+
+  _setDirtyRectFromSegment(x0, y0, x1, y1, w) {
+    const pad = w * 0.5 + 4;
+    const minX = Math.max(0, Math.floor((x0 < x1 ? x0 : x1) - pad));
+    const minY = Math.max(0, Math.floor((y0 < y1 ? y0 : y1) - pad));
+    const maxX = Math.min(LOGICAL_W, Math.ceil((x0 > x1 ? x0 : x1) + pad));
+    const maxY = Math.min(LOGICAL_H, Math.ceil((y0 > y1 ? y0 : y1) + pad));
+    this.activeDirtyRect = { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+  }
+
+  _setDirtyRectFromBBox(bbox) {
+    const pad = 4;
+    const minX = Math.max(0, Math.floor(bbox.minX - pad));
+    const minY = Math.max(0, Math.floor(bbox.minY - pad));
+    const maxX = Math.min(LOGICAL_W, Math.ceil(bbox.maxX + pad));
+    const maxY = Math.min(LOGICAL_H, Math.ceil(bbox.maxY + pad));
+    this.activeDirtyRect = { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+  }
+
+  /* ---------- Low-latency unified stroke drawing ---------- */
   _drawDot(ctx, color, x, y, w) {
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -239,8 +324,7 @@ export class InkEngine {
     ctx.fill();
   }
 
-  _drawLine(ctx, color, x0, y0, x1, y1, w) {
-    ctx.strokeStyle = color;
+  _drawLine(ctx, x0, y0, x1, y1, w) {
     ctx.lineWidth = w;
     ctx.beginPath();
     ctx.moveTo(x0, y0);
@@ -248,8 +332,7 @@ export class InkEngine {
     ctx.stroke();
   }
 
-  _drawQuad(ctx, color, x0, y0, cx, cy, x1, y1, w) {
-    ctx.strokeStyle = color;
+  _drawQuad(ctx, x0, y0, cx, cy, x1, y1, w) {
     ctx.lineWidth = w;
     ctx.beginPath();
     ctx.moveTo(x0, y0);
@@ -257,38 +340,88 @@ export class InkEngine {
     ctx.stroke();
   }
 
-  /*
-   * Incremental live draw on Active Canvas for the newly appended point at index `idx`.
-   * Never clears the active canvas and never redraws previous segments.
-   * Always extends ink all the way to the latest real pen tip (zero tail lag).
-   */
-  _drawIncrementalPoint(ctx, stroke, idx) {
-    const pts = stroke.p;
-    const p = pts[idx];
-    if (idx === 0) {
-      this._drawDot(ctx, stroke.c, p[0], p[1], p[2]);
-      return;
+  _canFlushToStatic() {
+    if (this.contextLost || !this.staticCtx) return false;
+    if (this.state !== STATE_DRAWING) return false;
+    if (!this.cur || this.cur.p.length < 3) return false;
+    if (this.activePointerType === 'touch' && performance.now() - this.gStart <= 180) {
+      return false;
     }
-    if (idx === 1) {
-      const p0 = pts[0];
-      this._drawLine(ctx, stroke.c, p0[0], p0[1], p[0], p[1], (p0[2] + p[2]) * 0.5);
-      return;
-    }
-    const p0 = pts[idx - 2];
-    const p1 = pts[idx - 1];
-    const m1x = (p0[0] + p1[0]) * 0.5;
-    const m1y = (p0[1] + p1[1]) * 0.5;
-    const m2x = (p1[0] + p[0]) * 0.5;
-    const m2y = (p1[1] + p[1]) * 0.5;
-    this._drawQuad(ctx, stroke.c, m1x, m1y, p1[0], p1[1], m2x, m2y, p1[2]);
-    this._drawLine(ctx, stroke.c, m2x, m2y, p[0], p[1], (p1[2] + p[2]) * 0.5);
+    return true;
   }
 
   /*
-   * Renders a single completed stroke onto `ctx` (used for incremental commit to Static Canvas
-   * and full static replay on undo/redo/erase/scene switch).
+   * Unified live renderer:
+   * - Before flushing (<=2 pts, PEN_PENDING, or touch multi-finger window): renders the tiny
+   *   active stroke on #ink-active using the exact same _renderStrokeToCtx geometry so #ink-static
+   *   stays untouched (zero static redraw on 200ms long-press eraser or 2-finger gesture abort).
+   * - Once confirmed writing (len >= 3): incrementally commits each stable segment (p0->m1 and
+   *   interior midpoint quads) once onto #ink-static, and draws ONLY the single replaceable tail
+   *   segment (m_last->p_last) on #ink-active with tight dirty-rect clearing.
+   *   This guarantees bit-for-bit identical geometry between live preview and committed replay,
+   *   zero tail lag, zero vertex overdraw, and O(1) cost per point and per pointerup.
+   */
+  _drawLiveStrokeUpdate() {
+    if (!this.cur || this.contextLost || !this.activeCtx) return;
+    const stroke = this.cur;
+    const pts = stroke.p;
+    const len = pts.length;
+    if (!len) return;
+
+    if (!this._canFlushToStatic()) {
+      this._clearActiveDirty();
+      this._renderStrokeToCtx(this.activeCtx, stroke);
+      this._setDirtyRectFromBBox(stroke.bbox);
+      return;
+    }
+
+    // Ensure no pending rAF static redraw will clobber incremental stable segments
+    if (this.staticRedrawRaf) {
+      this.renderStaticImmediate();
+    }
+
+    const sctx = this.staticCtx;
+    sctx.strokeStyle = stroke.c;
+
+    if (this.curStableCount < 2) {
+      const p0 = pts[0];
+      const p1 = pts[1];
+      const m1x = (p0[0] + p1[0]) * 0.5;
+      const m1y = (p0[1] + p1[1]) * 0.5;
+      this._drawLine(sctx, p0[0], p0[1], m1x, m1y, (p0[2] + p1[2]) * 0.5);
+      this.curStableCount = 2;
+    }
+
+    for (let i = this.curStableCount; i < len; i++) {
+      const p0 = pts[i - 2];
+      const p1 = pts[i - 1];
+      const p2 = pts[i];
+      const m1x = (p0[0] + p1[0]) * 0.5;
+      const m1y = (p0[1] + p1[1]) * 0.5;
+      const m2x = (p1[0] + p2[0]) * 0.5;
+      const m2y = (p1[1] + p2[1]) * 0.5;
+      this._drawQuad(sctx, m1x, m1y, p1[0], p1[1], m2x, m2y, p1[2]);
+      this.curStableCount = i + 1;
+    }
+
+    // Replace only the local tail preview on #ink-active
+    this._clearActiveDirty();
+    const prev = pts[len - 2];
+    const last = pts[len - 1];
+    const mx = (prev[0] + last[0]) * 0.5;
+    const my = (prev[1] + last[1]) * 0.5;
+    const tailW = (prev[2] + last[2]) * 0.5;
+    this.activeCtx.strokeStyle = stroke.c;
+    this._drawLine(this.activeCtx, mx, my, last[0], last[1], tailW);
+    this._setDirtyRectFromSegment(mx, my, last[0], last[1], tailW);
+  }
+
+  /*
+   * Renders a single completed stroke onto `ctx` (used for short commits,
+   * full static replay on undo/redo/erase/scene switch, and context recovery).
    */
   _renderStrokeToCtx(ctx, stroke) {
+    if (!ctx) return;
     const pts = stroke.p;
     const len = pts.length;
     if (!len) return;
@@ -304,14 +437,14 @@ export class InkEngine {
     const p1 = pts[1];
 
     if (len === 2) {
-      this._drawLine(ctx, color, p0[0], p0[1], p1[0], p1[1], (p0[2] + p1[2]) * 0.5);
+      this._drawLine(ctx, p0[0], p0[1], p1[0], p1[1], (p0[2] + p1[2]) * 0.5);
       return;
     }
 
     // First half-segment: p0 -> mid(p0, p1)
     let m1x = (p0[0] + p1[0]) * 0.5;
     let m1y = (p0[1] + p1[1]) * 0.5;
-    this._drawLine(ctx, color, p0[0], p0[1], m1x, m1y, (p0[2] + p1[2]) * 0.5);
+    this._drawLine(ctx, p0[0], p0[1], m1x, m1y, (p0[2] + p1[2]) * 0.5);
 
     // Interior midpoint quadratic curves
     for (let i = 2; i < len; i++) {
@@ -319,7 +452,7 @@ export class InkEngine {
       const curr = pts[i];
       const m2x = (prev[0] + curr[0]) * 0.5;
       const m2y = (prev[1] + curr[1]) * 0.5;
-      this._drawQuad(ctx, color, m1x, m1y, prev[0], prev[1], m2x, m2y, prev[2]);
+      this._drawQuad(ctx, m1x, m1y, prev[0], prev[1], m2x, m2y, prev[2]);
       m1x = m2x;
       m1y = m2y;
     }
@@ -327,7 +460,7 @@ export class InkEngine {
     // Final half-segment: last mid -> last point
     const last = pts[len - 1];
     const prevLast = pts[len - 2];
-    this._drawLine(ctx, color, m1x, m1y, last[0], last[1], (prevLast[2] + last[2]) * 0.5);
+    this._drawLine(ctx, m1x, m1y, last[0], last[1], (prevLast[2] + last[2]) * 0.5);
   }
 
   _updateBBox(bbox, x, y, w) {
@@ -344,6 +477,7 @@ export class InkEngine {
       cancelAnimationFrame(this.staticRedrawRaf);
       this.staticRedrawRaf = 0;
     }
+    if (this.contextLost || !this.staticCtx) return;
     const ctx = this.staticCtx;
     this._setupCtx(ctx);
     ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
@@ -363,16 +497,19 @@ export class InkEngine {
 
   /* ---------- Eraser indicator & collision ---------- */
   _showEri(x, y) {
+    if (!this.eri) return;
     this.eri.style.display = 'block';
     this.eri.style.left = x + 'px';
     this.eri.style.top = y + 'px';
   }
 
   _hideEri() {
+    if (!this.eri) return;
     this.eri.style.display = 'none';
   }
 
   _clearHold() {
+    this.holdSeq++;
     if (this.holdTm) {
       clearTimeout(this.holdTm);
       this.holdTm = null;
@@ -395,13 +532,36 @@ export class InkEngine {
       const dy = py - pts[0][1];
       return dx * dx + dy * dy <= r * r;
     }
-    for (let i = 1; i < len; i++) {
-      const a = pts[i - 1];
-      const b = pts[i];
-      const r = erR + b[2] * 0.5;
-      if (d2Seg(px, py, a[0], a[1], b[0], b[1]) <= r * r) return true;
+    const p0 = pts[0];
+    const p1 = pts[1];
+    if (len === 2) {
+      const r = erR + (p0[2] + p1[2]) * 0.25;
+      return d2Seg(px, py, p0[0], p0[1], p1[0], p1[1]) <= r * r;
     }
-    return false;
+
+    // Match the exact rendered midpoint quadratic Bezier geometry
+    let m1x = (p0[0] + p1[0]) * 0.5;
+    let m1y = (p0[1] + p1[1]) * 0.5;
+    const r0 = erR + (p0[2] + p1[2]) * 0.25;
+    if (d2Seg(px, py, p0[0], p0[1], m1x, m1y) <= r0 * r0) return true;
+
+    for (let i = 2; i < len; i++) {
+      const prev = pts[i - 1];
+      const curr = pts[i];
+      const m2x = (prev[0] + curr[0]) * 0.5;
+      const m2y = (prev[1] + curr[1]) * 0.5;
+      const rq = erR + prev[2] * 0.5;
+      if (d2Quad(px, py, m1x, m1y, prev[0], prev[1], m2x, m2y, rq) <= rq * rq) {
+        return true;
+      }
+      m1x = m2x;
+      m1y = m2y;
+    }
+
+    const last = pts[len - 1];
+    const prevLast = pts[len - 2];
+    const rLast = erR + (prevLast[2] + last[2]) * 0.25;
+    return d2Seg(px, py, m1x, m1y, last[0], last[1]) <= rLast * rLast;
   }
 
   _ersMove(x, y) {
@@ -442,9 +602,12 @@ export class InkEngine {
   /* ---------- Stroke & transaction commits ---------- */
   _commitActiveStroke() {
     const stroke = this.cur;
+    const stableCount = this.curStableCount;
     this.cur = null;
+    this.curStableCount = 0;
+
     if (!stroke || !stroke.p.length) {
-      this._clearActive();
+      this._clearActiveDirty();
       return;
     }
     const scObj = this._scene();
@@ -452,10 +615,43 @@ export class InkEngine {
     scObj.undoStack.push({ type: 'add', stroke });
     scObj.redoStack.length = 0;
 
-    // Incremental commit onto Static Canvas (no full history redraw!), then clear Active Canvas
-    this._setupCtx(this.staticCtx);
-    this._renderStrokeToCtx(this.staticCtx, stroke);
-    this._clearActive();
+    if (this.contextLost || !this.staticCtx) {
+      this.activeDirtyRect = null;
+      return;
+    }
+
+    if (this.staticRedrawRaf) {
+      // Pending full redraw already covers the newly pushed stroke
+      this.renderStaticImmediate();
+      this._clearActive();
+      return;
+    }
+
+    const pts = stroke.p;
+    const len = pts.length;
+    if (stableCount === 0 || len < 3) {
+      this._renderStrokeToCtx(this.staticCtx, stroke);
+    } else {
+      // Flush any remaining interior quads plus the single final tail segment (O(1) on pointerup)
+      const sctx = this.staticCtx;
+      sctx.strokeStyle = stroke.c;
+      for (let i = stableCount; i < len; i++) {
+        const p0 = pts[i - 2];
+        const p1 = pts[i - 1];
+        const p2 = pts[i];
+        const m1x = (p0[0] + p1[0]) * 0.5;
+        const m1y = (p0[1] + p1[1]) * 0.5;
+        const m2x = (p1[0] + p2[0]) * 0.5;
+        const m2y = (p1[1] + p2[1]) * 0.5;
+        this._drawQuad(sctx, m1x, m1y, p1[0], p1[1], m2x, m2y, p1[2]);
+      }
+      const prevLast = pts[len - 2];
+      const last = pts[len - 1];
+      const mx = (prevLast[0] + last[0]) * 0.5;
+      const my = (prevLast[1] + last[1]) * 0.5;
+      this._drawLine(sctx, mx, my, last[0], last[1], (prevLast[2] + last[2]) * 0.5);
+    }
+    this._clearActiveDirty();
   }
 
   _commitEraseTransaction() {
@@ -490,7 +686,9 @@ export class InkEngine {
     this.state = STATE_IDLE;
     this.pid = null;
     this.penPid = null;
+    this.activePointerType = null;
     this.cur = null;
+    this.curStableCount = 0;
     this.erLast = null;
     this.erRemoved = [];
     this.touches.clear();
@@ -541,8 +739,13 @@ export class InkEngine {
     if (tx.type === 'add') {
       scObj.strokes.push(tx.stroke);
       // Incremental draw for redo of a single added stroke
-      this._setupCtx(this.staticCtx);
-      this._renderStrokeToCtx(this.staticCtx, tx.stroke);
+      if (!this.contextLost && this.staticCtx) {
+        if (this.staticRedrawRaf) {
+          this.renderStaticImmediate();
+        } else {
+          this._renderStrokeToCtx(this.staticCtx, tx.stroke);
+        }
+      }
     } else if (tx.type === 'remove') {
       const removeIds = new Set(tx.items.map(it => it.stroke.id));
       scObj.strokes = scObj.strokes.filter(s => !removeIds.has(s.id));
@@ -568,30 +771,47 @@ export class InkEngine {
       this.erLast = null;
       this.renderStaticImmediate();
     } else if (this.cur) {
+      const hadStaticInk = this.curStableCount > 0;
       this.cur = null;
+      this.curStableCount = 0;
       this._clearActive();
+      if (hadStaticInk) this.renderStaticImmediate();
     }
     this.state = STATE_IDLE;
     this.pid = null;
+    this.activePointerType = null;
   }
 
   _startHoldTimer(pointerId) {
     this._clearHold();
+    const seq = ++this.holdSeq;
     this.holdPid = pointerId;
+    this.holdStartTime = performance.now();
     this.holdTm = setTimeout(() => {
       this.holdTm = null;
-      if (this.state !== STATE_PEN_PENDING || this.pid !== pointerId || this.penPid !== pointerId) {
+      if (
+        seq !== this.holdSeq ||
+        this.state !== STATE_PEN_PENDING ||
+        this.pid !== pointerId ||
+        this.penPid !== pointerId ||
+        document.hidden
+      ) {
         return;
       }
-      // Double-check movement thresholds to guard against timer/event race
+      // Double-check elapsed time and movement thresholds to guard against timer/event race
+      if (performance.now() - this.holdStartTime < this.cfg.HOLD_MS - 4) {
+        return;
+      }
       const disp = Math.hypot(this.holdLastP[0] - this.holdP0[0], this.holdLastP[1] - this.holdP0[1]);
       if (disp > this.cfg.HOLD_JIT || this.holdPath > this.cfg.HOLD_PATH) {
         this.state = STATE_DRAWING;
+        this._drawLiveStrokeUpdate();
         return;
       }
       // Transition PEN_PENDING -> ERASING: discard ONLY active temporary stroke (no static redraw!)
       this.cur = null;
-      this._clearActive();
+      this.curStableCount = 0;
+      this._clearActiveDirty();
       this.state = STATE_ERASING;
       this.erRemoved = [];
       this.erLast = this.holdLastP;
@@ -599,7 +819,7 @@ export class InkEngine {
     }, this.cfg.HOLD_MS);
   }
 
-  _appendStrokePoint(x, y, w) {
+  _appendStrokePoint(x, y, w, drawLive = true) {
     const stroke = this.cur;
     const pts = stroke.p;
     const prev = pts[pts.length - 1];
@@ -607,7 +827,7 @@ export class InkEngine {
     if (d < this.cfg.MIN_POINT_DIST) return false;
     pts.push([x, y, w]);
     this._updateBBox(stroke.bbox, x, y, w);
-    this._drawIncrementalPoint(this.activeCtx, stroke, pts.length - 1);
+    if (drawLive) this._drawLiveStrokeUpdate();
     return true;
   }
 
@@ -637,7 +857,7 @@ export class InkEngine {
         this.gBad = true;
       }
       if (this.touches.size >= 2) {
-        if (this.pid !== null && this.penPid === null) {
+        if (this.pid !== null && this.activePointerType === 'touch') {
           this._abortTemporaryTouchStroke();
         }
         return;
@@ -653,7 +873,11 @@ export class InkEngine {
         this.gMax = 0;
       }
       if (this.pid !== null && this.pid !== e.pointerId) {
-        this._abortTemporaryTouchStroke();
+        if (this.activePointerType === 'touch') {
+          this._abortTemporaryTouchStroke();
+        } else {
+          this.finalizeActiveInk();
+        }
       }
       this.penPid = e.pointerId;
     } else if (this.pid !== null) {
@@ -661,6 +885,7 @@ export class InkEngine {
     }
 
     this.pid = e.pointerId;
+    this.activePointerType = e.pointerType;
     const [x, y] = this._toLogical(e);
     const hwEraser = e.pointerType === 'pen' && (e.buttons & 32) > 0;
     this._clearHold();
@@ -668,6 +893,7 @@ export class InkEngine {
     if (hwEraser) {
       this.state = STATE_ERASING;
       this.cur = null;
+      this.curStableCount = 0;
       this.erRemoved = [];
       this.erLast = [x, y];
       this._ersMove(x, y);
@@ -684,10 +910,13 @@ export class InkEngine {
       p: [[x, y, w0]],
       bbox: { minX: x - r0, minY: y - r0, maxX: x + r0, maxY: y + r0 }
     };
+    this.curStableCount = 0;
 
     // Immediate visible circular ink dot on Active Canvas (never waits for rAF or 2nd sample)
-    this._setupCtx(this.activeCtx);
-    this._drawDot(this.activeCtx, this.cur.c, x, y, w0);
+    if (!this.contextLost && this.activeCtx) {
+      this._drawDot(this.activeCtx, this.cur.c, x, y, w0);
+      this._setDirtyRectFromBBox(this.cur.bbox);
+    }
 
     if (isPen) {
       this.state = STATE_PEN_PENDING;
@@ -737,7 +966,10 @@ export class InkEngine {
         }
 
         const w = this._nextWidth(ev, this.cur.pen);
-        this._appendStrokePoint(x, y, w);
+        const appended = this._appendStrokePoint(x, y, w);
+        if (!appended && this.state === STATE_DRAWING && this.curStableCount === 0 && this._canFlushToStatic()) {
+          this._drawLiveStrokeUpdate();
+        }
       }
     }
   };
@@ -778,19 +1010,23 @@ export class InkEngine {
     this._clearHold();
     this.state = STATE_IDLE;
     this.pid = null;
+    this.activePointerType = null;
 
     if (prevState === STATE_ERASING) {
       this._commitEraseTransaction();
     } else if (prevState === STATE_DRAWING || prevState === STATE_PEN_PENDING) {
       if (canceled && e.pointerType === 'touch') {
+        const hadStaticInk = this.curStableCount > 0;
         this.cur = null;
+        this.curStableCount = 0;
         this._clearActive();
+        if (hadStaticInk) this.renderStaticImmediate();
       } else if (this.cur) {
         // Tail completion on pointerup: check if pointerup carries an unprocessed final position,
         // preserving lastValidW (NEVER overwrite with pointerup's zero pressure!)
         if (!canceled && typeof e.clientX === 'number' && typeof e.clientY === 'number') {
           const [ux, uy] = this._toLogical(e);
-          this._appendStrokePoint(ux, uy, this.lastW);
+          this._appendStrokePoint(ux, uy, this.lastW, false);
         }
         this._commitActiveStroke();
       }
@@ -798,11 +1034,37 @@ export class InkEngine {
     this._hideEri();
   }
 
+  _handleContextLost = e => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.finalizeActiveInk();
+  };
+
+  _handleContextRestored = () => {
+    this.staticCtx = createContext(this.staticCv, false);
+    this.activeCtx = createContext(this.activeCv, this.cfg.USE_DESYNCHRONIZED);
+    this.contextLost = !this.staticCtx || !this.activeCtx;
+    if (!this.contextLost) {
+      this._setupCtx(this.staticCtx);
+      this._setupCtx(this.activeCtx);
+    }
+    if (this.contextLost) return;
+    this._setupCtx(this.staticCtx);
+    this._setupCtx(this.activeCtx);
+    this.renderStaticImmediate();
+    this._clearActive();
+  };
+
   _bindEvents() {
     this._onGlobalPenMove = e => {
       if (e.pointerType === 'pen') this.penLastSeenAt = Date.now();
     };
     addEventListener('pointermove', this._onGlobalPenMove, true);
+
+    this.staticCv.addEventListener('contextlost', this._handleContextLost);
+    this.staticCv.addEventListener('contextrestored', this._handleContextRestored);
+    this.activeCv.addEventListener('contextlost', this._handleContextLost);
+    this.activeCv.addEventListener('contextrestored', this._handleContextRestored);
 
     this.activeCv.addEventListener('pointerdown', this._onPointerDown);
     this.activeCv.addEventListener('pointermove', this._onPointerMove);
