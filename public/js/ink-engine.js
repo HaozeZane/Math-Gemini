@@ -31,7 +31,7 @@ export const INK_CONFIG = {
   TAP_MS: 280,                  // multi-finger tap max duration
   TAP_MOVE: 24,                 // multi-finger tap max movement (CSS px)
   MAX_DPR: 2,                   // cap backing store DPR to avoid excessive GPU fill cost
-  USE_DESYNCHRONIZED: true,     // request low-latency active canvas context when supported
+  USE_DESYNCHRONIZED: false,     // request low-latency active canvas context when supported
   PALM_REJECT_WINDOW_MS: 600000 // stylus priority window (10 min)
 };
 
@@ -615,7 +615,7 @@ export class InkEngine {
     if (e.button > 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     const now = performance.now();
-    try { this.activeCv.setPointerCapture(e.pointerId); } catch (_) {}
+    try { this.activeCv.setPointerCapture(e.pointerId); } catch (_) { }
 
     if (e.pointerType === 'touch') {
       for (const [id, v] of this.touches) {
