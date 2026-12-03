@@ -5,8 +5,9 @@ em,.m{font-family:"STIX Two Text","Cambria Math","Latin Modern Math",Georgia,"Ti
 em{font-style:italic}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:var(--bg);overflow:hidden}
 #stage>*{position:absolute}
-#g,#ink{left:0;top:0;width:1920px;height:1080px}
-#ink{touch-action:none;cursor:crosshair}
+#g,.ink-layer{left:0;top:0;width:1920px;height:1080px}
+#ink-static{pointer-events:none}
+#ink-active{touch-action:none;cursor:crosshair}
 #eri{display:none;width:30px;height:30px;border-radius:50%;background:rgba(21,23,28,.025);border:1.75px solid rgba(21,23,28,.45);transform:translate(-50%,-50%);pointer-events:none}
 #title{left:100px;top:52px;font-weight:700;font-size:64px;letter-spacing:-.02em;transition:opacity .4s}
 #q0{left:150px;top:108px;font-size:34px;color:var(--tx);line-height:1.4}
