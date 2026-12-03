@@ -8,6 +8,10 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "test": "node --test tests/server-sync.test.mjs tests/ink-regression.test.mjs",
+    "test:server": "node --test tests/server-sync.test.mjs",
+    "test:ink": "node --test tests/ink-regression.test.mjs",
+    "bench": "node tests/perf-bench.mjs"
   }
 }

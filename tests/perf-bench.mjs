@@ -331,13 +331,13 @@ const BENCH_RUN_SCRIPT = `
     longTasks: window.__PERF__.longTasks
   };
 
-  // 4. Heavy history tests: 100, 500, 1000 strokes
+  // 4. Heavy history tests: 0, 100, 500, 1000 strokes
   document.querySelector('#cn').click(); // Clear Notes
   await sleep(50);
 
   report.heavyHistory = {};
   let totalSeeded = 0;
-  for (const targetCount of [100, 500, 1000]) {
+  for (const targetCount of [0, 100, 500, 1000]) {
     while (totalSeeded < targetCount) {
       drawSyntheticStroke(genWaveStroke(totalSeeded, 25), 1000 + totalSeeded);
       totalSeeded++;
@@ -355,6 +355,10 @@ const BENCH_RUN_SCRIPT = `
     }
     const writeClearRect = window.__PERF__.canvasClearRect;
     const writeStaticClearRect = window.__PERF__.staticClearRect;
+    const writeStrokeCalls = window.__PERF__.canvasStroke;
+    const jsHeapUsedMB = performance.memory
+      ? +(performance.memory.usedJSHeapSize / (1024 * 1024)).toFixed(2)
+      : null;
 
     // 4b. Measure UI toggle (Play -> Pause) on top of N strokes
     window.__PERF__.reset();
@@ -383,12 +387,14 @@ const BENCH_RUN_SCRIPT = `
     report.heavyHistory[targetCount] = {
       writeMoveMs: stats(mTimes),
       writeUpMs: stats(uTimes),
+      writeStrokeCalls,
       writeClearRect,
       writeStaticClearRect,
       uiToggleMs,
       uiClearRect,
       eraserMoveMs: stats(erMoveTimes),
-      eraserClearRect: erClearRect
+      eraserClearRect: erClearRect,
+      jsHeapUsedMB
     };
   }
 
