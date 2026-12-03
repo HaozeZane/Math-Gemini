@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Haoze · Zane</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="/css/stage.css">
+</head>
+<body>
+<div id="vp">
+  <div id="stage" class="sc0">
+    <svg id="g" viewBox="0 0 1920 1080"></svg>
+    <div id="q0" class="vis v0 m">How do the paths of <em>r</em>₁(<em>t</em>) and <em>r</em>₂(<em>t</em>) around the unit circle differ?</div>
+    <div id="title" class="m" style="font-family:inherit"></div>
+    <div id="eqs" class="m"></div>
+    <div id="qs" class="vis v0">
+      <div class="fx" data-s="2">Where do they move?</div>
+      <div class="fx" data-s="3">Where do they start?</div>
+      <div class="fx" data-s="4">How do they move?</div>
+    </div>
+    <div id="s5" class="vis v4">
+      <div class="fx l d" data-s="1">Same geometric path.</div>
+      <div class="fx l d" data-s="2">Different starting points.</div>
+      <div class="fx l d" data-s="3">Opposite directions of motion.</div>
+      <div class="fx m d" id="idn" data-s="4"><em>r</em>₂(<em>t</em>) = <em>r</em>₁(<span class="k" style="color:var(--ink)">π/2<span class="cap" style="color:var(--tx)">shifts the start</span></span> <span class="k">− <em>t</em><span class="cap" style="color:var(--tx)">reverses the motion</span></span>)</div>
+      <div class="fx" id="fin" data-s="5">Same geometry.<br>Different parametrizations.</div>
+    </div>
+    <div class="vis v3 m lab4" id="lab1" style="left:540px;top:136px"></div>
+    <div class="vis v3 m lab4" id="lab2" style="left:1380px;top:136px"></div>
+    <div class="vis v3 ro m" id="ro1" style="left:280px;top:780px"></div>
+    <div class="vis v3 ro m" id="ro2" style="left:1120px;top:780px"></div>
+    <div class="vis v3 m" id="tv" style="left:960px;top:792px"></div>
+    <canvas id="ink"></canvas>
+    <div id="eri"></div>
+    <div id="ui">
+      <div id="nav">
+        <button data-k="prev" title="Previous step">‹</button>
+        <span id="dots"><i></i><i></i><i></i><i></i><i></i></span>
+        <button data-k="next" title="Next step">›</button>
+      </div>
+      <div id="qt">
+        <button id="fsb">
+          <svg id="fsi" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          <span id="fst">Fullscreen</span>
+        </button>
+        <button id="cn">
+          <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>
+          <span>Clear Notes</span>
+        </button>
+      </div>
+      <button id="act" class="pri"></button>
+      <div id="ctl">
+        <button id="pl" class="pri" style="width:150px">Play</button>
+        <button data-k="reset" style="width:130px">Reset</button>
+        <button id="mg" style="width:190px">Merge</button>
+        <input id="sl" type="range" min="0" max="6.283185307" step="0.0005" value="0" aria-label="Parameter t">
+      </div>
+      <div id="chips"></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="/js/stage.js"></script>
+</body>
+</html>
