@@ -9,35 +9,50 @@
 </head>
 <body>
 <div id="vp">
-  <div id="stage" class="sc0">
-    <svg id="g" viewBox="0 0 1920 1080"></svg>
-    <div id="q0" class="vis v0 m">How do the paths of <em>r</em>₁(<em>t</em>) and <em>r</em>₂(<em>t</em>) around the unit circle differ?</div>
-    <div id="title" class="m" style="font-family:inherit"></div>
-    <div id="eqs" class="m"></div>
-    <div id="qs" class="vis v0">
-      <div class="fx" data-s="2">Where do they move?</div>
-      <div class="fx" data-s="3">Where do they start?</div>
-      <div class="fx" data-s="4">How do they move?</div>
+  <div id="stage" class="sc0 s0">
+    <svg id="g" viewBox="0 0 1920 1080">
+      <defs>
+        <pattern id="hatch" width="13" height="13" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="13" stroke="#C9CDD3" stroke-width="2"/>
+        </pattern>
+      </defs>
+    </svg>
+
+    <div id="title"></div>
+    <div id="sub" class="fx sm m" data-v="0:0-9">A stone is projected from a cliff 3.0 m above the ground.</div>
+    <div id="eqs" class="m"><em>v</em>(<em>t</em>) = ⟨<span class="vx">21<span class="cap">horizontal</span></span>, <span class="vy">21<span class="rad"><svg class="rad-s" viewBox="0 0 12 20" preserveAspectRatio="none" aria-hidden="true"><path d="M0.8 12.2 L3.4 11 L6.4 18.8 L11.8 0.85" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rad-b">3</span></span> − 10<em>t</em><span class="cap">vertical</span></span>⟩ m/s</div>
+    <div id="qs" class="m">
+      <div><span class="q">(a)</span>How fast?</div>
+      <div><span class="q">(b)</span>At what angle?</div>
+      <div><span class="q">(c)</span>Where is the stone?</div>
+      <div style="color:var(--o)"><span class="q">(d)</span>Will it hit the target?</div>
     </div>
-    <div id="s5" class="vis v4">
-      <div class="fx l d" data-s="1">Same geometric path.</div>
-      <div class="fx l d" data-s="2">Different starting points.</div>
-      <div class="fx l d" data-s="3">Opposite directions of motion.</div>
-      <div class="fx m d" id="idn" data-s="4"><em>r</em>₂(<em>t</em>) = <em>r</em>₁(<span class="k" style="color:var(--ink)">π/2<span class="cap" style="color:var(--tx)">shifts the start</span></span> <span class="k">− <em>t</em><span class="cap" style="color:var(--tx)">reverses the motion</span></span>)</div>
-      <div class="fx" id="fin" data-s="5">Same geometry.<br>Different parametrizations.</div>
+
+    <div id="rows" class="fx m" data-v="3:2-4">
+      <div class="rw b"><em>v</em><sub><em>x</em></sub>(<em>t</em>) = 21<span class="cp">constant</span></div>
+      <div class="rw o"><em>v</em><sub><em>y</em></sub>(<em>t</em>) = 21<span class="rad"><svg class="rad-s" viewBox="0 0 12 20" preserveAspectRatio="none" aria-hidden="true"><path d="M0.8 12.2 L3.4 11 L6.4 18.8 L11.8 0.85" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rad-b">3</span></span> − 10<em>t</em><span class="cp">gravity pulls down</span></div>
     </div>
-    <div class="vis v3 m lab4" id="lab1" style="left:540px;top:136px"></div>
-    <div class="vis v3 m lab4" id="lab2" style="left:1380px;top:136px"></div>
-    <div class="vis v3 ro m" id="ro1" style="left:280px;top:780px"></div>
-    <div class="vis v3 ro m" id="ro2" style="left:1120px;top:780px"></div>
-    <div class="vis v3 m" id="tv" style="left:960px;top:792px"></div>
+    <div id="p1" class="fx m" data-v="3:3-3"><em>r</em>(<em>t</em>) = ∫ <em>v</em>(<em>t</em>) d<em>t</em><span class="cp2">position accumulates velocity</span></div>
+    <div id="p2" class="fx m" data-v="3:4-9;4:0-9"><em>r</em>(<em>t</em>) = ⟨<span class="b">21<em>t</em></span>, <span class="o">3 + 21<span class="rad"><svg class="rad-s" viewBox="0 0 12 20" preserveAspectRatio="none" aria-hidden="true"><path d="M0.8 12.2 L3.4 11 L6.4 18.8 L11.8 0.85" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rad-b">3</span></span> <em>t</em> − 5<em>t</em><sup>2</sup></span>⟩ m</div>
+
+    <div id="sub2" class="fx sm m" style="left:104px;top:128px" data-v="4:0-9">The target is 5.0 m across and 3.0 m above the launch point.</div>
+    <div id="rd" class="fx m" data-v="3:6-6;4:2-4;5:5-5"></div>
+    <div id="verdict" class="fx m" data-v="4:4-9">The stone misses the target.</div>
+
+    <div class="sr fx m" style="top:150px" data-v="5:1-9"><div class="k">Initial speed</div><div class="v">42 m/s</div></div>
+    <div class="sr fx m" style="top:295px" data-v="5:2-9"><div class="k">Launch angle</div><div class="v">60°</div></div>
+    <div class="sr fx m" style="top:440px" data-v="5:3-9"><div class="k">Position vector</div><div class="v sr-vec"><em>r</em>(<em>t</em>) = ⟨<span class="b">21<em>t</em></span>, <span class="o">3 + 21<span class="rad"><svg class="rad-s" viewBox="0 0 12 20" preserveAspectRatio="none" aria-hidden="true"><path d="M0.8 12.2 L3.4 11 L6.4 18.8 L11.8 0.85" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rad-b">3</span></span> <em>t</em> − 5<em>t</em><sup>2</sup></span>⟩</div></div>
+    <div class="sr fx m" style="top:590px" data-v="5:4-9"><div class="k">Target</div><div class="v o sr-tgt">Missed by ≈ 5.38 m</div></div>
+    <div id="tag" class="fx" data-v="5:5-9">Velocity determines motion.<br><span style="color:var(--b)">Position predicts the path.</span></div>
+
     <canvas id="ink-static" class="ink-layer"></canvas>
     <canvas id="ink-active" class="ink-layer"></canvas>
     <div id="eri"></div>
+
     <div id="ui">
       <div id="nav">
         <button data-k="prev" title="Previous step">‹</button>
-        <span id="dots"><i></i><i></i><i></i><i></i><i></i></span>
+        <span id="dots"><i></i><i></i><i></i><i></i><i></i><i></i></span>
         <button data-k="next" title="Next step">›</button>
       </div>
       <div id="qt">
@@ -52,12 +67,16 @@
       </div>
       <button id="act" class="pri"></button>
       <div id="ctl">
-        <button id="pl" class="pri" style="width:150px">Play</button>
-        <button data-k="reset" style="width:130px">Reset</button>
-        <button id="mg" style="width:190px">Merge</button>
-        <input id="sl" type="range" min="0" max="6.283185307" step="0.0005" value="0" aria-label="Parameter t">
+        <button id="pl" class="pri">Play</button>
+        <button data-k="reset">Reset</button>
+        <input id="sl" type="range" min="0" max="7.3562" step="0.0005" value="0" aria-label="Time t">
       </div>
-      <div id="chips"></div>
+      <div id="chips">
+        <button data-j="0">Launch</button>
+        <button data-j="1">Target</button>
+        <button data-j="2">Apex</button>
+        <button data-j="3">Landing</button>
+      </div>
     </div>
   </div>
 </div>

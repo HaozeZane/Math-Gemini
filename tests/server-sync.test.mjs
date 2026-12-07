@@ -5,6 +5,13 @@ import http from 'node:http';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  V0, TA, TL, T5, Y5, GAP, MAX_HEIGHT,
+  posX, posY, velY,
+  SCENE_COUNT, MAX, TOTAL_STATES,
+  isMotionEnabled, getTimeMax, getJumpTargets, getGlobalStepIndex,
+  sanitizeState, VALID_ACTIONS
+} from '../public/js/shared-state.js';
 
 const TEST_PORT = 3461;
 const TEST_PIN = 'test-pin-948271';
@@ -225,6 +232,54 @@ class RawWsClient {
   }
 }
 
+test('Projectile motion shared-state physics, 6 scenes / 30 states, and sanitization', () => {
+  assert.equal(SCENE_COUNT, 6);
+  assert.deepEqual(MAX, [3, 4, 2, 6, 4, 5]);
+  assert.equal(TOTAL_STATES, 30);
+  assert.equal(getGlobalStepIndex(0, 0), 0);
+  assert.equal(getGlobalStepIndex(5, 5), 29);
+
+  // Exact physics verification
+  assert.ok(Math.abs(V0 - 42) < 1e-12, 'Initial speed must be 42 m/s');
+  assert.ok(Math.abs(MAX_HEIGHT - 69.15) < 1e-10, 'Max height must be 69.15 m');
+  assert.ok(Math.abs(posX(T5) - 5) < 1e-12, 'x(5/21) must be 5 m');
+  assert.ok(Math.abs(Y5 - 11.376807) < 1e-4, 'y(5/21) must be ~11.38 m');
+  assert.ok(Math.abs(GAP - 5.376807) < 1e-4, 'Vertical separation must be ~5.38 m');
+  assert.ok(Math.abs(posY(TL)) < 1e-10, 'y(TL) must be 0 m');
+  assert.ok(Math.abs(velY(TA)) < 1e-12, 'vy(TA) must be 0 m/s');
+
+  // Dynamic motion enablement & jump targets
+  assert.equal(isMotionEnabled(3, 5), false);
+  assert.equal(isMotionEnabled(3, 6), true);
+  assert.equal(isMotionEnabled(4, 2), true);
+  assert.equal(isMotionEnabled(4, 3), false);
+  assert.equal(isMotionEnabled(5, 5), true);
+  assert.equal(getJumpTargets(3).length, 4);
+  assert.equal(getJumpTargets(4).length, 2);
+  assert.equal(getJumpTargets(5).length, 4);
+  assert.equal(getTimeMax(4), T5);
+  assert.equal(getTimeMax(3), TL);
+
+  // Illegal actions & state clamping
+  assert.equal(VALID_ACTIONS.has('merge'), false, 'Unit-circle merge action must be removed');
+  assert.equal(VALID_ACTIONS.has('jump'), true);
+
+  const clampedTarget = sanitizeState({ sc: 4, st: 2, t: 999, playing: true });
+  assert.equal(clampedTarget.sc, 4);
+  assert.equal(clampedTarget.t, T5, 'Scene 5 time must clamp to T5 = 5/21');
+  assert.equal(clampedTarget.playing, true);
+
+  const clampedNonMotion = sanitizeState({ sc: 1, st: 99, t: -5, playing: true });
+  assert.equal(clampedNonMotion.sc, 1);
+  assert.equal(clampedNonMotion.st, MAX[1]);
+  assert.equal(clampedNonMotion.t, 0);
+  assert.equal(clampedNonMotion.playing, false, 'Non-motion step must force playing=false');
+
+  const clampedOutOfBounds = sanitizeState({ sc: 99, st: 0, t: 999 });
+  assert.equal(clampedOutOfBounds.sc, 5);
+  assert.equal(clampedOutOfBounds.t, TL);
+});
+
 test('Production startup rejects default/missing credentials and never logs plaintext PIN', async () => {
   const bad = spawn(process.execPath, ['server.mjs'], {
     env: {
@@ -410,13 +465,23 @@ test('Server HTTP hardening, auth, rate-limiting, WebSocket protocol, and dual-d
   const cmd1 = await stageA.waitFor(m => m.type === 'cmd' && m.cmdId === 'dup-cmd-1');
   assert.equal(cmd1.action, 'next');
 
-  // Stage A publishes updated state -> Presenter receives it
+  // Illegal action ('merge') must be ignored by server and not forwarded to stage
+  pres.sendJson({ type: 'cmd', cmdId: 'illegal-merge', action: 'merge' });
+  pres.sendJson({ type: 'cmd', cmdId: 'valid-jump', action: 'jump', value: 2 });
+  const jumpCmd = await stageA.waitFor(m => m.type === 'cmd' && m.cmdId === 'valid-jump');
+  assert.equal(jumpCmd.action, 'jump');
+  assert.equal(jumpCmd.value, 2);
+  assert.equal(stageA.messages.some(m => m.cmdId === 'illegal-merge'), false);
+
+  // Stage A publishes updated state (including out-of-range t in Scene 5) -> server sanitizes & broadcasts
   stageA.sendJson({
     type: 'state',
-    state: { sc: 1, st: 1, t: 0, playing: false, merged: false, startedAt: Date.now(), elapsedMs: 1000, version: 1 }
+    state: { sc: 4, st: 2, t: 99, playing: true, startedAt: Date.now(), elapsedMs: 1000, version: 1 }
   });
-  const updatedState = await pres.waitFor(m => m.type === 'state' && m.state.sc === 1 && m.state.st === 1);
-  assert.equal(updatedState.state.sc, 1);
+  const updatedState = await pres.waitFor(m => m.type === 'state' && m.state.sc === 4 && m.state.st === 2);
+  assert.equal(updatedState.state.sc, 4);
+  assert.ok(Math.abs(updatedState.state.t - T5) < 1e-9, 'Server must clamp Scene 5 t to T5');
+  assert.equal(updatedState.state.playing, true);
 
   // Duplicate clientId reconnect: Stage A2 connects, Stage A closes -> Stage A remains primary
   const stageA2 = new RawWsClient(TEST_PORT, '/ws?role=stage&clientId=stage-A');

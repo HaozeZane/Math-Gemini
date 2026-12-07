@@ -36,7 +36,7 @@
   <header class="top-bar">
     <div class="top-row">
       <div class="scene-heading">
-        <span id="sc-num" class="scene-num">1 / 5</span>
+        <span id="sc-num" class="scene-num">1 / 6</span>
         <span id="sc-name" class="scene-name">Introduction</span>
       </div>
       <div class="status-cluster">
@@ -52,11 +52,11 @@
 
     <div class="meta-row">
       <div class="meta-left">
-        <span id="st-prog" class="meta-item">Step 0 / 4</span>
+        <span id="st-prog" class="meta-item">Step 0 / 3</span>
         <span class="meta-sep">·</span>
-        <span id="ov-prog" class="meta-item">Overall 1 / 17</span>
+        <span id="ov-prog" class="meta-item">Overall 1 / 30</span>
         <span class="meta-sep">·</span>
-        <span id="sc-plan" class="meta-item">Plan 20s</span>
+        <span id="sc-plan" class="meta-item">Plan 15s</span>
       </div>
       <div class="timer-box">
         <span id="timer" class="timer-val">0:00 / 3:00</span>
@@ -69,38 +69,30 @@
   <main id="script-scroll" class="script-scroll">
     <article class="script-card">
       <div class="card-head">
-        <span class="card-tag tag-blue">ENGLISH SCRIPT</span>
-        <span id="stage-subtitle" class="stage-subtitle"></span>
+        <span class="card-tag tag-blue">SAY · 当前英文讲稿</span>
+        <span id="cue-timing-tag" class="timing-pill">先说再点</span>
       </div>
       <p id="say-text" class="say-text"></p>
     </article>
 
-    <section class="cue-card" aria-label="Operational cues">
+    <section class="cue-card" aria-label="Step handwriting and action guide">
       <div class="card-head">
-        <span class="card-tag tag-orange">操作提示 · STEP GUIDE</span>
-        <span id="cue-step-tag" class="cue-step-tag">Step 0 / 4</span>
+        <span class="card-tag tag-orange">WRITE &amp; ACTION · 本步执行</span>
+        <span id="cue-step-tag" class="cue-step-tag">Step 0 / 3</span>
       </div>
       <div class="cue-grid">
-        <div class="cue-row">
-          <span class="cue-label">讲解</span>
-          <p id="cue-focus" class="cue-val"></p>
-        </div>
         <div class="cue-row">
           <span class="cue-label">手写</span>
           <p id="cue-write" class="cue-val cue-mono"></p>
         </div>
         <div class="cue-row">
-          <span class="cue-label">下一步</span>
-          <p id="cue-act" class="cue-val"></p>
+          <span class="cue-label">节奏</span>
+          <p id="cue-timing" class="cue-val cue-muted"></p>
         </div>
         <div class="cue-row">
-          <span class="cue-label">注意</span>
-          <p id="cue-note" class="cue-val cue-muted"></p>
+          <span class="cue-label">操作</span>
+          <p id="cue-act" class="cue-val cue-action"></p>
         </div>
-      </div>
-      <div class="cue-overview">
-        <span class="cue-overview-label">本幕总览：</span>
-        <span id="cue-summary"></span>
       </div>
     </section>
 
@@ -110,22 +102,26 @@
   </main>
 
   <footer class="bottom-dock">
-    <!-- Scene 4 (How do they move?) Exclusive Remote Controls -->
-    <section id="motion-panel" class="motion-panel" hidden aria-label="Unit circle motion controls">
+    <!-- Projectile Motion Remote Controls (shown only on motion-enabled steps) -->
+    <section id="motion-panel" class="motion-panel" hidden aria-label="Projectile motion controls">
       <div class="mp-status">
         <div class="mp-param">
-          <span class="m"><em>t</em> = <strong id="mp-t">0</strong></span>
-          <span id="mp-deg" class="mp-deg">(0.0°)</span>
+          <span class="m"><em>t</em> = <strong id="mp-t">0.00 s</strong></span>
         </div>
         <div class="mp-badges">
+          <span id="mp-rate-badge" class="mp-pill" hidden>Slow-mo</span>
           <span id="mp-play-state" class="mp-pill">Paused</span>
-          <span id="mp-merge-state" class="mp-pill">Split</span>
         </div>
+      </div>
+      <div class="mp-kinematics m">
+        <span class="mp-k"><em class="k-b">x</em> = <strong id="mp-x">0.00</strong> m</span>
+        <span class="mp-k"><em class="k-o">y</em> = <strong id="mp-y">3.00</strong> m</span>
+        <span class="mp-k"><em class="k-b">v</em><sub>x</sub> = <strong id="mp-vx">21.0</strong> m/s</span>
+        <span class="mp-k"><em class="k-o">v</em><sub>y</sub> = <strong id="mp-vy">36.4</strong> m/s</span>
       </div>
       <div class="mp-actions">
         <button id="mp-play" type="button" class="btn btn-sm btn-pri">Play</button>
         <button id="mp-reset" type="button" class="btn btn-sm">Reset</button>
-        <button id="mp-merge" type="button" class="btn btn-sm">Merge</button>
       </div>
       <div id="mp-chips" class="mp-chips"></div>
     </section>
@@ -139,7 +135,7 @@
       <button id="btn-next" type="button" class="btn btn-nav btn-pri btn-next" disabled>
         <span class="next-meta">
           <small class="next-cap">NEXT</small>
-          <strong id="next-label">Add r₂</strong>
+          <strong id="next-label">Split Components</strong>
         </span>
         <span class="nav-arrow">›</span>
       </button>

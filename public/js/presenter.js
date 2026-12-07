@@ -1,12 +1,43 @@
 import {
-  PI, TAU, MAX, TITLES, SN, TOTAL_STATES, clamp,
-  getGlobalStepIndex, formatParamT, getActiveChipIndex,
+  VX, posX, posY, velY,
+  SCENE_COUNT, MAX, TOTAL_STATES, clamp,
+  isMotionEnabled, getTimeMax, getPlaybackRate, getJumpTargets, getActiveJumpIndex,
+  formatSigned, formatTimeSec, getGlobalStepIndex,
   createInitialState, sanitizeState
 } from '/js/shared-state.js';
 import { NOTES, TOTAL_PLAN_SECONDS } from '/js/notes-data.js';
 import { SyncClient } from '/js/sync-client.js';
 
 const $ = s => document.querySelector(s);
+
+const RAD_SVG = '<svg class="rad-s" viewBox="0 0 12 20" preserveAspectRatio="none" aria-hidden="true"><path d="M0.8 12.2 L3.4 11 L6.4 18.8 L11.8 0.85" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function formatMathRadicals(raw) {
+  const esc = escapeHtml(raw);
+  // 1. Handle nested or bracketed radicals like √[21² + (21√3)²] or √(441 + 1323)
+  let out = esc.replace(/√(\[[^\]]+\]|\([^)]+\))/g, (_, inner) => {
+    const innerFmt = inner.replace(/√([0-9]+(?:\.[0-9]+)?|[a-zA-Z])/g, (__, n) => `<span class="rad">${RAD_SVG}<span class="rad-b">${n}</span></span>`);
+    return `<span class="rad">${RAD_SVG}<span class="rad-b">${innerFmt}</span></span>`;
+  });
+  // 2. Handle simple radicals like √3, √1764
+  out = out.replace(/√([0-9]+(?:\.[0-9]+)?|[a-zA-Z])/g, (_, n) => `<span class="rad">${RAD_SVG}<span class="rad-b">${n}</span></span>`);
+  return out;
+}
+
+function setMathText(el, text) {
+  if (text && text.includes('√')) {
+    el.innerHTML = formatMathRadicals(text);
+  } else {
+    el.textContent = text;
+  }
+}
 
 /* ---------- DOM References ---------- */
 const authScreen = $('#auth-screen');
@@ -30,24 +61,24 @@ const timerResetBtn = $('#timer-reset');
 const stageHintEl = $('#stage-hint');
 
 const scriptScroll = $('#script-scroll');
-const stageSubtitle = $('#stage-subtitle');
+const cueTimingTag = $('#cue-timing-tag');
 const sayText = $('#say-text');
 const cueStepTag = $('#cue-step-tag');
-const cueFocus = $('#cue-focus');
 const cueWrite = $('#cue-write');
+const cueTiming = $('#cue-timing');
 const cueAct = $('#cue-act');
-const cueNote = $('#cue-note');
-const cueSummary = $('#cue-summary');
 const logoutBtn = $('#logout-btn');
 
 const motionPanel = $('#motion-panel');
 const mpT = $('#mp-t');
-const mpDeg = $('#mp-deg');
+const mpX = $('#mp-x');
+const mpY = $('#mp-y');
+const mpVx = $('#mp-vx');
+const mpVy = $('#mp-vy');
+const mpRateBadge = $('#mp-rate-badge');
 const mpPlayState = $('#mp-play-state');
-const mpMergeState = $('#mp-merge-state');
 const mpPlayBtn = $('#mp-play');
 const mpResetBtn = $('#mp-reset');
-const mpMergeBtn = $('#mp-merge');
 const mpChips = $('#mp-chips');
 
 const btnPrev = $('#btn-prev');
@@ -60,11 +91,6 @@ overallBar.innerHTML = NOTES.map(
 ).join('');
 const progFills = Array.from(overallBar.querySelectorAll('.prog-fill'));
 
-mpChips.innerHTML = SN.map(
-  (label, idx) => `<button type="button" class="btn chip-btn" data-jump="${idx}">${label}</button>`
-).join('');
-const chipBtns = Array.from(mpChips.querySelectorAll('.chip-btn'));
-
 /* ---------- Presenter State ---------- */
 let state = createInitialState();
 let connStatus = 'connecting'; // 'connected' | 'connecting' | 'disconnected'
@@ -72,11 +98,24 @@ let stageOnline = false;
 let stageCount = 0;
 let lastRenderedSc = -1;
 let lastRenderedSt = -1;
-let timerAnchorLocal = null; // Local Date.now() corresponding to elapsed = 0
+let lastChipsSc = -1;
+let chipBtns = [];
+let timerAnchorLocal = null;
 let lastMotionTick = performance.now();
 
 function canControl() {
   return connStatus === 'connected' && stageOnline;
+}
+
+function rebuildChipsForScene(sc) {
+  if (sc === lastChipsSc) return;
+  lastChipsSc = sc;
+  const targets = getJumpTargets(sc);
+  mpChips.classList.toggle('two-col', targets.length === 2);
+  mpChips.innerHTML = targets.map(
+    t => `<button type="button" class="btn chip-btn" data-jump="${t.idx}">${t.label}</button>`
+  ).join('');
+  chipBtns = Array.from(mpChips.querySelectorAll('.chip-btn'));
 }
 
 /* ---------- Rendering (Incremental, Never Resets Scroll Within a Scene) ---------- */
@@ -107,9 +146,9 @@ function renderState(nextRaw) {
   const maxSt = MAX[state.sc];
 
   // Top Header Updates
-  scNumEl.textContent = `${state.sc + 1} / 5`;
+  scNumEl.textContent = `${state.sc + 1} / ${SCENE_COUNT}`;
   scNameEl.textContent = note.n;
-  stProgEl.textContent = maxSt > 0 ? `Step ${state.st} / ${maxSt}` : 'Motion Stage';
+  stProgEl.textContent = `Step ${state.st} / ${maxSt}`;
   const gIdx = getGlobalStepIndex(state.sc, state.st);
   ovProgEl.textContent = `Overall ${gIdx + 1} / ${TOTAL_STATES}`;
   scPlanEl.textContent = `Plan ${note.p}s`;
@@ -118,55 +157,59 @@ function renderState(nextRaw) {
     let pct = 0;
     if (idx < state.sc) pct = 100;
     else if (idx === state.sc) {
-      pct = MAX[idx] > 0 ? Math.round((state.st / MAX[idx]) * 100) : (state.playing || state.t > 0.01 ? 65 : 30);
+      pct = MAX[idx] > 0 ? Math.round((state.st / MAX[idx]) * 100) : 100;
     }
     fill.style.width = `${pct}%`;
   });
 
-  // Script Updates (only on scene change, preserving scroll during within-scene sync)
+  // Reset scroll only on scene change, preserving scroll during within-scene motion ticks
   if (sceneChanged) {
-    stageSubtitle.textContent = TITLES[state.sc] || 'Opening';
-    sayText.textContent = note.say;
-    cueSummary.textContent = note.cue;
     scriptScroll.scrollTop = 0;
     lastRenderedSc = state.sc;
   }
 
-  // Step Cue Updates (only on scene or step change)
+  // Step-synchronized SAY / WRITE / TIMING / ACTION updates (only on scene or step change)
   if (stepChanged) {
     const stepCue = note.steps[Math.min(state.st, note.steps.length - 1)];
-    cueStepTag.textContent = maxSt > 0 ? `Step ${state.st} / ${maxSt}` : 'Interactive';
-    cueFocus.textContent = stepCue.focus;
-    cueWrite.textContent = stepCue.write;
-    cueAct.textContent = stepCue.act;
-    cueNote.textContent = stepCue.note;
+    cueTimingTag.textContent = stepCue.timingTag;
+    setMathText(sayText, stepCue.say);
+    cueStepTag.textContent = `Step ${state.st} / ${maxSt}`;
+    const hasWrite = Boolean(stepCue.write && stepCue.write.trim());
+    cueWrite.classList.toggle('is-empty', !hasWrite);
+    setMathText(cueWrite, hasWrite ? stepCue.write : '无需手写');
+    setMathText(cueTiming, stepCue.timing);
+    setMathText(cueAct, stepCue.action);
     lastRenderedSt = state.st;
   }
 
-  // Scene 4 Exclusive Panel
-  motionPanel.hidden = state.sc !== 3;
-  if (state.sc === 3) {
-    renderMotionValues(state.t);
+  // Projectile Motion Control Panel (shown only when current scene+step supports motion)
+  const mOn = isMotionEnabled(state.sc, state.st);
+  motionPanel.hidden = !mOn;
+  if (mOn) {
+    rebuildChipsForScene(state.sc);
+    renderMotionValues(state.sc, state.t);
+    mpRateBadge.hidden = state.sc !== 4;
     mpPlayState.textContent = state.playing ? 'Playing' : 'Paused';
     mpPlayState.classList.toggle('active', state.playing);
-    mpMergeState.textContent = state.merged ? 'Merged' : 'Split';
-    mpMergeState.classList.toggle('active', state.merged);
-
     mpPlayBtn.textContent = state.playing ? 'Pause' : 'Play';
-    mpMergeBtn.textContent = state.merged ? 'Split' : 'Merge';
-    mpMergeBtn.classList.toggle('on', state.merged);
   }
 
   renderControlsState();
   renderTimer();
 }
 
-function renderMotionValues(tVal) {
-  mpT.textContent = formatParamT(tVal);
-  const deg = ((tVal * 180) / PI).toFixed(1);
-  mpDeg.textContent = `(${deg}°)`;
-  const activeChip = getActiveChipIndex(tVal);
-  chipBtns.forEach((b, idx) => b.classList.toggle('on', idx === activeChip));
+function renderMotionValues(sc, tVal) {
+  const digits = sc === 4 ? 3 : 2;
+  mpT.textContent = formatTimeSec(tVal, digits);
+  mpX.textContent = formatSigned(posX(tVal), 2);
+  mpY.textContent = formatSigned(posY(tVal), 2);
+  mpVx.textContent = formatSigned(VX, 1);
+  mpVy.textContent = formatSigned(velY(tVal), 1);
+
+  const activeChip = getActiveJumpIndex(sc, tVal);
+  for (let i = 0; i < chipBtns.length; i++) {
+    chipBtns[i].classList.toggle('on', Number(chipBtns[i].dataset.jump) === activeChip);
+  }
 }
 
 function renderControlsState() {
@@ -178,8 +221,9 @@ function renderControlsState() {
   timerResetBtn.disabled = !online;
   mpPlayBtn.disabled = !online;
   mpResetBtn.disabled = !online;
-  mpMergeBtn.disabled = !online;
-  chipBtns.forEach(b => (b.disabled = !online));
+  for (let i = 0; i < chipBtns.length; i++) {
+    chipBtns[i].disabled = !online;
+  }
 }
 
 function renderTimer() {
@@ -196,9 +240,10 @@ setInterval(() => {
   const now = performance.now();
   const dt = Math.min(0.1, (now - lastMotionTick) / 1000);
   lastMotionTick = now;
-  if (state.sc === 3 && state.playing && stageOnline && connStatus === 'connected') {
-    state.t = clamp(state.t + dt * 0.9, 0, TAU);
-    renderMotionValues(state.t);
+  if (isMotionEnabled(state.sc, state.st) && state.playing && stageOnline && connStatus === 'connected') {
+    const tMax = getTimeMax(state.sc);
+    state.t = clamp(state.t + dt * getPlaybackRate(state.sc), 0, tMax);
+    renderMotionValues(state.sc, state.t);
   }
 }, 100);
 
@@ -214,7 +259,6 @@ btnPrev.addEventListener('click', () => sendCmd('prev'));
 btnNext.addEventListener('click', () => sendCmd('next'));
 mpPlayBtn.addEventListener('click', () => sendCmd('play'));
 mpResetBtn.addEventListener('click', () => sendCmd('reset'));
-mpMergeBtn.addEventListener('click', () => sendCmd('merge'));
 timerResetBtn.addEventListener('click', () => sendCmd('resetTimer'));
 claimBtn.addEventListener('click', () => sync && sync.claimPrimaryStage());
 

@@ -376,7 +376,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (pathname === '/unit-circle-presentation.html') {
+    if (pathname === '/unit-circle-presentation.html' || pathname === '/projectile-motion-presentation.html') {
       res.writeHead(302, { Location: '/' });
       res.end();
       return;

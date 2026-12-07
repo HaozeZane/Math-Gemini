@@ -257,17 +257,17 @@ const BENCH_RUN_SCRIPT = `
     return pts;
   }
 
-  // Navigate to Scene 3 (interactive unit circle) and jump to pi
+  // Navigate to Scene 4 step 6 (sc3 s6, full projectile motion) and jump to Apex
   const nextBtn = document.querySelector('[data-k=next]');
-  for (let i = 0; i < 20; i++) {
-    if (stage.className === 'sc3') break;
+  for (let i = 0; i < 30; i++) {
+    if (stage.className.startsWith('sc3 s6')) break;
     nextBtn.click();
     await sleep(30);
   }
   const chips = document.querySelectorAll('#chips button');
-  if (chips[2]) chips[2].click(); // t = pi
-  // Wait for scene transition lerp to settle
-  await sleep(1600);
+  if (chips[2]) chips[2].click(); // Apex
+  // Wait for camera zoom & parabola transition to settle
+  await sleep(2200);
 
   const report = {};
 
@@ -306,22 +306,22 @@ const BENCH_RUN_SCRIPT = `
     canvasFill: window.__PERF__.canvasFill
   };
 
-  // 3. Animating Scene 3 (Play + Merge) + writing
+  // 3. Animating Scene 4 (Play full trajectory) + writing
+  chips[0].click(); // Launch (t = 0)
+  await sleep(50);
   document.querySelector('#pl').click(); // Play
   await sleep(100);
   window.__PERF__.reset();
   window.__PERF__.recordingRaf = true;
   const animMoveTimes = [];
   for (let s = 0; s < 15; s++) {
-    if (s === 7) document.querySelector('#mg').click(); // Merge mid-writing
     const r = drawSyntheticStroke(genWaveStroke(20 + s, 30), 200 + s);
     animMoveTimes.push(...r.moveTimes);
     await sleep(32);
   }
   window.__PERF__.recordingRaf = false;
   document.querySelector('#pl').click(); // Pause
-  document.querySelector('#mg').click(); // Split back
-  await sleep(1200);
+  await sleep(500);
   report.animatingWriting = {
     moveMs: stats(animMoveTimes),
     svgSetAttr: window.__PERF__.svgSetAttr,

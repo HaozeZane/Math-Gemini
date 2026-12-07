@@ -299,43 +299,80 @@ const REGRESSION_SCRIPT = `
   const restoredAfterContext = countInkAt(730, 400) > 0;
   results.contextRecoveryWorked = clearedDuringLost && restoredAfterContext;
 
-  // 7. All 5 math scenes & controls regression check
+  // 7. All 6 math scenes & 30 states regression check + 6-scene ink isolation
   const nextBtn = document.querySelector('[data-k=next]');
   const prevBtn = document.querySelector('[data-k=prev]');
-  const seenScenes = new Set([stage.className]);
-  for (let i = 0; i < 20; i++) {
+
+  // Draw a marker stroke on Scene 0 before stepping through all 30 states
+  document.querySelector('#cn').click();
+  await sleep(20);
+  activeCv.dispatchEvent(makePtrEvent('pointerdown', { x: 400, y: 500, pressure: 0.6, pointerId: 120 }));
+  activeCv.dispatchEvent(makePtrEvent('pointermove', { x: 460, y: 500, pressure: 0.6, pointerId: 120 }));
+  activeCv.dispatchEvent(makePtrEvent('pointerup', { x: 460, y: 500, pressure: 0, pointerId: 120 }));
+  await sleep(20);
+  const sc0HasInk = countInkAt(430, 500) > 0;
+
+  const seenStates = new Set([stage.className.split(' ').slice(0, 2).join(' ')]);
+  const seenScenes = new Set([stage.className.split(' ')[0]]);
+  for (let i = 0; i < 40; i++) {
     if (nextBtn.disabled) break;
     nextBtn.click();
-    seenScenes.add(stage.className);
+    const parts = stage.className.split(' ');
+    seenScenes.add(parts[0]);
+    seenStates.add(parts.slice(0, 2).join(' '));
   }
-  results.allFiveScenesReached = ['sc0', 'sc1', 'sc2', 'sc3', 'sc4'].every(c => seenScenes.has(c));
+  results.allSixScenesReached = ['sc0', 'sc1', 'sc2', 'sc3', 'sc4', 'sc5'].every(c => seenScenes.has(c));
+  results.totalStatesCount = seenStates.size;
+  results.endNextDisabled = nextBtn.disabled;
+  results.sc5InkClean = countInkAt(430, 500) === 0;
 
-  // Navigate back to sc3 and test Play/Pause, Merge/Split, chips, slider
-  while (stage.className !== 'sc3' && !prevBtn.disabled) {
+  // Navigate back to sc4 s2 (target slow-mo) and verify 2 chips + exact auto-pause at x = 5 m
+  while (!stage.className.startsWith('sc4 s2') && !prevBtn.disabled) {
     prevBtn.click();
   }
-  const pl = document.querySelector('#pl');
-  const mg = document.querySelector('#mg');
-  const sl = document.querySelector('#sl');
-  const chips = document.querySelectorAll('#chips button');
-  chips[2].click(); // pi
+  const chips = Array.from(document.querySelectorAll('#chips button'));
+  const visibleChipsSc4 = chips.filter(b => b.style.display !== 'none').length;
+  // Trigger fresh forward transition sc4 s1 -> sc4 s2 to launch slow-mo
+  prevBtn.click();
   await sleep(30);
-  const chipSetPi = Math.abs(Number(sl.value) - Math.PI) < 0.01;
+  nextBtn.click();
+  await sleep(2700); // wait for 2.4s slow-mo to auto-pause at T5 = 5/21
+  const sl = document.querySelector('#sl');
+  const pl = document.querySelector('#pl');
+  const rdText = document.querySelector('#rd').textContent;
+  results.targetAutoPaused =
+    visibleChipsSc4 === 2 &&
+    Math.abs(Number(sl.value) - 5 / 21) < 1e-4 &&
+    pl.textContent === 'Play' &&
+    rdText.includes('5.00 m');
+
+  // Navigate back to sc3 s6 (full trajectory) and verify 4 chips, Apex jump, Play/Pause, Reset
+  while (!stage.className.startsWith('sc3 s6') && !prevBtn.disabled) {
+    prevBtn.click();
+  }
+  const visibleChipsSc3 = chips.filter(b => b.style.display !== 'none').length;
+  chips[2].click(); // Apex
+  await sleep(40);
+  const apexT = (21 * Math.sqrt(3)) / 10;
+  const chipSetApex = Math.abs(Number(sl.value) - apexT) < 0.01;
+  const apexReadoutOk = document.querySelector('#rd').textContent.includes('69.15');
   pl.click();
   const playLabel = pl.textContent;
   pl.click();
   const pauseLabel = pl.textContent;
-  mg.click();
-  const mergeLabel = mg.textContent;
-  mg.click();
-  const splitLabel = mg.textContent;
-  results.scene3ControlsOk = chipSetPi && playLabel === 'Pause' && pauseLabel === 'Play' && mergeLabel === 'Split' && splitLabel === 'Merge';
+  results.scene4ControlsOk =
+    visibleChipsSc3 === 4 && chipSetApex && apexReadoutOk && playLabel === 'Pause' && pauseLabel === 'Play';
+
+  // Return all the way to sc0 s0 and verify Scene 0 ink is still intact
+  while (!prevBtn.disabled) prevBtn.click();
+  await sleep(30);
+  results.sixSceneInkIsolated = sc0HasInk && results.sc5InkClean && countInkAt(430, 500) > 0;
 
   return results;
 })();
 `;
 
-test('Ink engine geometry consistency, eraser Bezier accuracy, context recovery, and 5 math scenes', async t => {
+test('Ink engine geometry consistency, eraser Bezier accuracy, context recovery, and 6 projectile scenes', async t => {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'math-gemini-reg-'));
   const srv = spawn(process.execPath, ['server.mjs'], {
     env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' },
@@ -397,6 +434,10 @@ test('Ink engine geometry consistency, eraser Bezier accuracy, context recovery,
   assert.equal(r.eraserHitCurveAndBatchUndo, true, 'Eraser must hit Bezier curve and undo batch in 1 transaction');
   assert.equal(r.blurCommittedStroke, true, 'Window blur must commit active stroke');
   assert.equal(r.contextRecoveryWorked, true, 'Canvas contextrestored must recover strokes from vector store');
-  assert.equal(r.allFiveScenesReached, true, 'All 5 math scenes must be reachable');
-  assert.equal(r.scene3ControlsOk, true, 'Scene 3 controls (Play/Pause, Merge/Split, chips) must work');
+  assert.equal(r.allSixScenesReached, true, 'All 6 projectile motion scenes must be reachable');
+  assert.equal(r.totalStatesCount, 30, 'All 30 presentation states must be reachable');
+  assert.equal(r.endNextDisabled, true, 'Next must be disabled at final state (sc5 s5)');
+  assert.equal(r.targetAutoPaused, true, 'Scene 5 must auto-pause at x = 5 m (t = 5/21 s) with 2 jump chips');
+  assert.equal(r.scene4ControlsOk, true, 'Scene 4 controls (Play/Pause, 4 jump chips, Apex 69.15 m) must work');
+  assert.equal(r.sixSceneInkIsolated, true, '6 scenes must preserve independent ink layers');
 });
