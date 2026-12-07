@@ -427,19 +427,9 @@ button, input {
   color: var(--muted);
 }
 
-.timing-pill {
-  font-size: 12px;
-  font-weight: 700;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-  color: var(--ink);
-}
-
 .say-text {
-  font-size: 22px;
-  line-height: 1.56;
+  font-size: 21px;
+  line-height: 1.62;
   letter-spacing: -0.005em;
   color: var(--ink);
   padding-left: 13px;
@@ -482,29 +472,14 @@ button, input {
 
 .cue-mono {
   background: var(--surface-subtle);
-  padding: 8px 11px;
+  padding: 7px 10px;
   border-radius: 6px;
-  font-family: "STIX Two Text", "Cambria Math", "Latin Modern Math", Georgia, serif;
-  font-size: 16.5px;
-  line-height: 1.58;
-}
-
-.cue-mono.is-empty {
-  background: transparent;
-  padding: 0;
-  font-family: inherit;
-  font-size: 14px;
-  color: var(--muted);
-}
-
-.cue-action {
-  font-weight: 600;
-  color: var(--ink);
+  font-size: 14.5px;
 }
 
 .cue-muted {
   color: var(--tx);
-  font-size: 14.5px;
+  font-size: 14px;
 }
 
 .cue-overview {

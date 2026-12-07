@@ -1,6 +1,6 @@
 import {
   VX, posX, posY, velY,
-  SCENE_COUNT, MAX, TOTAL_STATES, clamp,
+  SCENE_COUNT, MAX, TITLES, TOTAL_STATES, clamp,
   isMotionEnabled, getTimeMax, getPlaybackRate, getJumpTargets, getActiveJumpIndex,
   formatSigned, formatTimeSec, getGlobalStepIndex,
   createInitialState, sanitizeState
@@ -61,12 +61,14 @@ const timerResetBtn = $('#timer-reset');
 const stageHintEl = $('#stage-hint');
 
 const scriptScroll = $('#script-scroll');
-const cueTimingTag = $('#cue-timing-tag');
+const stageSubtitle = $('#stage-subtitle');
 const sayText = $('#say-text');
 const cueStepTag = $('#cue-step-tag');
+const cueFocus = $('#cue-focus');
 const cueWrite = $('#cue-write');
-const cueTiming = $('#cue-timing');
 const cueAct = $('#cue-act');
+const cueNote = $('#cue-note');
+const cueSummary = $('#cue-summary');
 const logoutBtn = $('#logout-btn');
 
 const motionPanel = $('#motion-panel');
@@ -162,23 +164,23 @@ function renderState(nextRaw) {
     fill.style.width = `${pct}%`;
   });
 
-  // Reset scroll only on scene change, preserving scroll during within-scene motion ticks
+  // Script Updates (only on scene change, preserving scroll during within-scene sync)
   if (sceneChanged) {
+    stageSubtitle.textContent = TITLES[state.sc] || '';
+    setMathText(sayText, note.say);
+    setMathText(cueSummary, note.cue);
     scriptScroll.scrollTop = 0;
     lastRenderedSc = state.sc;
   }
 
-  // Step-synchronized SAY / WRITE / TIMING / ACTION updates (only on scene or step change)
+  // Step Cue Updates (only on scene or step change)
   if (stepChanged) {
     const stepCue = note.steps[Math.min(state.st, note.steps.length - 1)];
-    cueTimingTag.textContent = stepCue.timingTag;
-    setMathText(sayText, stepCue.say);
     cueStepTag.textContent = `Step ${state.st} / ${maxSt}`;
-    const hasWrite = Boolean(stepCue.write && stepCue.write.trim());
-    cueWrite.classList.toggle('is-empty', !hasWrite);
-    setMathText(cueWrite, hasWrite ? stepCue.write : '无需手写');
-    setMathText(cueTiming, stepCue.timing);
-    setMathText(cueAct, stepCue.action);
+    setMathText(cueFocus, stepCue.focus);
+    setMathText(cueWrite, stepCue.write);
+    setMathText(cueAct, stepCue.act);
+    setMathText(cueNote, stepCue.note);
     lastRenderedSt = state.st;
   }
 

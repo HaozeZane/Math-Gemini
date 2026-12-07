@@ -69,30 +69,38 @@
   <main id="script-scroll" class="script-scroll">
     <article class="script-card">
       <div class="card-head">
-        <span class="card-tag tag-blue">SAY · 当前英文讲稿</span>
-        <span id="cue-timing-tag" class="timing-pill">先说再点</span>
+        <span class="card-tag tag-blue">ENGLISH SCRIPT</span>
+        <span id="stage-subtitle" class="stage-subtitle"></span>
       </div>
       <p id="say-text" class="say-text"></p>
     </article>
 
-    <section class="cue-card" aria-label="Step handwriting and action guide">
+    <section class="cue-card" aria-label="Operational cues">
       <div class="card-head">
-        <span class="card-tag tag-orange">WRITE &amp; ACTION · 本步执行</span>
+        <span class="card-tag tag-orange">操作提示 · STEP GUIDE</span>
         <span id="cue-step-tag" class="cue-step-tag">Step 0 / 3</span>
       </div>
       <div class="cue-grid">
+        <div class="cue-row">
+          <span class="cue-label">讲解</span>
+          <p id="cue-focus" class="cue-val"></p>
+        </div>
         <div class="cue-row">
           <span class="cue-label">手写</span>
           <p id="cue-write" class="cue-val cue-mono"></p>
         </div>
         <div class="cue-row">
-          <span class="cue-label">节奏</span>
-          <p id="cue-timing" class="cue-val cue-muted"></p>
+          <span class="cue-label">下一步</span>
+          <p id="cue-act" class="cue-val"></p>
         </div>
         <div class="cue-row">
-          <span class="cue-label">操作</span>
-          <p id="cue-act" class="cue-val cue-action"></p>
+          <span class="cue-label">注意</span>
+          <p id="cue-note" class="cue-val cue-muted"></p>
         </div>
+      </div>
+      <div class="cue-overview">
+        <span class="cue-overview-label">本幕总览：</span>
+        <span id="cue-summary"></span>
       </div>
     </section>
 

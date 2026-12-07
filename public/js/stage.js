@@ -301,20 +301,43 @@ const aR = mkArrow(LYR.tri, INK, 7);
 const raP = E('path', { fill: 'none', stroke: GR, 'stroke-width': 3 }, LYR.tri);
 const lH = T(LYR.tri, BL, 44, { 'text-anchor': 'middle' });
 const lV = E('g', { 'pointer-events': 'none' }, LYR.tri);
-const lV21 = T(lV, OR, 44);
-lV21.textContent = '21';
-E('path', {
-  d: 'M46 -13 L51 -15.5 L57 -1 L66 -35 L95 -35',
+const lVRadHalo = E('path', {
   fill: 'none', stroke: '#FCFCFB', 'stroke-width': 10, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
 }, lV);
-E('path', {
-  d: 'M46 -13 L51 -15.5 L57 -1 L66 -35 L95 -35',
+const lV21 = T(lV, OR, 44, { x: 0, y: 0 });
+lV21.textContent = '21';
+const lV3 = T(lV, OR, 44, { x: 74, y: 0 });
+lV3.textContent = '3';
+const lVUnit = T(lV, OR, 44, { x: 112, y: 0 });
+lVUnit.textContent = 'm/s';
+// Painted AFTER text halos so lV3's white stroke can never clip the radical bar
+const lVRad = E('path', {
   fill: 'none', stroke: OR, 'stroke-width': 2.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
 }, lV);
-const lV3 = T(lV, OR, 44, { x: 69, y: 0 });
-lV3.textContent = '3';
-const lVUnit = T(lV, OR, 44, { x: 98, y: 0 });
-lVUnit.textContent = ' m/s';
+
+function layoutLV() {
+  let w21 = 46;
+  let w3 = 24;
+  try {
+    const m21 = lV21.getComputedTextLength();
+    const m3 = lV3.getComputedTextLength();
+    if (m21 > 20) w21 = m21;
+    if (m3 > 10) w3 = m3;
+  } catch (_) {}
+  const rx = w21 + 4;
+  const barX0 = rx + 22;
+  const x3 = barX0 + 5;
+  const barX1 = x3 + w3 + 5;
+  const d = `M${rx.toFixed(1)} -13 L${(rx + 5).toFixed(1)} -16 L${(rx + 12).toFixed(1)} 0 L${barX0.toFixed(1)} -37 L${barX1.toFixed(1)} -37`;
+  lVRadHalo.setAttribute('d', d);
+  lVRad.setAttribute('d', d);
+  lV3.setAttribute('x', x3.toFixed(1));
+  lVUnit.setAttribute('x', (barX1 + 10).toFixed(1));
+}
+layoutLV();
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(layoutLV).catch(() => {});
+}
 const lA = T(LYR.tri, INK, 44, { 'text-anchor': 'end' });
 const lB = T(LYR.tri, INK, 44, { 'text-anchor': 'end' });
 const lC = T(LYR.tri, INK, 44, { 'text-anchor': 'end' });
